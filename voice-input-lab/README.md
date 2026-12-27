@@ -112,11 +112,21 @@ Models are cached in the app's `filesDir`, so repeated instrumentation runs skip
 
 ## Measured results (emulator `voicelab_api35`, x86_64)
 
-From unit/instrumented logs (`adb logcat -s VoiceInputLabTest`); see [docs/benchmark.md](docs/benchmark.md) for the full corpus matrix.
+Full 21-clip corpus (jfk.wav + 10 LibriSpeech + 10 FLEURS, ~126 s), mean WER per clip after text normalization; complete tables including per-clip transcripts and latencies are in [docs/benchmark.md](docs/benchmark.md).
 
-- Streaming partials: first partial at ~1.2 s of audio (the model's inherent `chunk-16-left-128` latency); default endpoint after 1.4 s of trailing silence.
-- `jfk.wav` offline: Moonshine Base 1.35 s (RTF 0.12), Whisper Base.en 1.87 s (RTF 0.17), Parakeet v2 3.33 s (RTF 0.30); all three WER 0.000; streaming-only WER 0.182.
-- `jfk.wav` hybrid: Moonshine WER 0.000 (finalize 1386 ms including model load, 56–178 ms warm), Parakeet WER 0.000 (first finalize 3511 ms including load, 154–476 ms warm).
+| Offline model (final text) | Offline (whole clip) WER | Hybrid WER | Mean RTF offline / hybrid | Mean finalize (includes first-time model load) |
+|---|---:|---:|---:|---:|
+| **Parakeet TDT 0.6B v2 int8** | **4.32%** | **4.32%** | 0.56 / 0.65 | 2,899 ms |
+| Moonshine Base EN int8 | 5.59% | 5.59% | 0.25 / 0.37 | 1,359 ms |
+| Whisper Base.en int8 | 8.69% | 9.12% | 0.25 / 0.36 | 1,362 ms |
+| Streaming partials only (Zipformer streaming EN, same for all) | — | 8.25% (partial text) | 0.10 | — |
+
+- Hybrid matches the offline WER for Parakeet and Moonshine on this corpus; the streaming partial text is noticeably less accurate (8.25%) but arrives early: first partial at ~1.2 s of audio (mean 1.32 s), inherent to the `chunk-16-left-128` streaming model.
+- Endpoint: 1.4 s trailing silence (sherpa default) or 20 s max segment; shorter thresholds split natural mid-sentence pauses and degrade hybrid WER.
+- Corpus-level WER: Parakeet 0.00% on `jfk.wav`, 4.58% on LibriSpeech, 4.49% on FLEURS. On `jfk.wav` specifically, all three offline models score WER 0.000 and the streaming-only text scores 13.64% (18.18% before gain normalization).
+- `jfk.wav` latency (single 11 s clip, warm): Moonshine Base 1.35 s (RTF 0.12), Whisper Base.en 1.87 s (RTF 0.17), Parakeet v2 3.33 s (RTF 0.30). Parakeet finalizes the first hybrid segment in ~2.7–3.5 s (model load included) and later segments in 154–476 ms.
+- Quiet audio matters: FLEURS `en_us` float WAVs peak around 0.005 (~-46 dBFS) and the streaming model produced no tokens until clips were peak-normalized (target 0.9) before inference.
+- Absolute latencies are from a software-GPU x86_64 emulator and are not representative of a modern arm64 phone (expected to be faster).
 
 ## Package overview
 
@@ -143,5 +153,5 @@ From unit/instrumented logs (`adb logcat -s VoiceInputLabTest`); see [docs/bench
 - [x] M2 — Live streaming (partials) with Zipformer streaming EN + Silero VAD segmentation and WAV-fed streaming simulator.
 - [x] M3 — Hybrid transcription: streaming partials replaced by offline high-accuracy final text per segment; missing-model errors propagated.
 - [x] M4 — Full Compose UI (Dictate / Benchmark / Settings), local history, model management.
-- [ ] M5 — Corpus, benchmark and instrumented tests (in progress: corpus, report test and docs/benchmark.md).
-- [ ] M6 — Final validation and documentation.
+- [x] M5 — Corpus (jfk + 10 LibriSpeech + 10 FLEURS), in-app benchmark, opt-in full-corpus report (`docs/benchmark.md`) and instrumented tests for audio, engines, hybrid, benchmark and persistence.
+- [ ] M6 — Final validation and documentation (in progress).
