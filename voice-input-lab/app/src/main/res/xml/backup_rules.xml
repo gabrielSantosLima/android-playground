@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Models and API keys must never be backed up. -->
+    <exclude domain="file" path="models/" />
+    <exclude domain="sharedpref" path="voiceinputlab_secrets.preferences_pb" />
+</full-backup-content>

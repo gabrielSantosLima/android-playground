@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">VoiceInputLab</string>
+    <string name="home_title">VoiceInputLab</string>
+    <string name="home_subtitle">On-device English voice transcription (streaming + Parakeet) — work in progress.</string>
+</resources>
