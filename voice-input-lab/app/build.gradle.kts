@@ -52,9 +52,13 @@ android {
     }
 
     sourceSets {
+        // Audio fixtures are downloaded into <repo>/voice-input-lab/testdata by
+        // scripts/fetch-testdata.sh (gitignored). They are packaged into the test APK and
+        // into the debug app (for the in-app Benchmark tab); release builds do not include them.
+        getByName("debug") {
+            assets.srcDir(rootProject.file("testdata"))
+        }
         getByName("androidTest") {
-            // Audio fixtures are downloaded into <repo>/voice-input-lab/testdata by
-            // scripts/fetch-testdata.sh (gitignored) and packaged into the test APK.
             assets.srcDir(rootProject.file("testdata"))
         }
     }
@@ -69,6 +73,8 @@ kotlin {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
 
     implementation(libs.kotlinx.coroutines.android)
@@ -80,6 +86,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.extended)
 
     testImplementation(libs.junit)
 
