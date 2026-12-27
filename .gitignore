@@ -1,0 +1,28 @@
+# Local planning document (never versioned)
+PLAN.md
+
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+*.iml
+.idea/
+.cxx/
+.externalNativeBuild/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+**/testdata/
+*.wav
+*.onnx
+*.bin
+
+# OS / tooling
+.DS_Store
+Thumbs.db
+*.log
+*.hprof
+.kotlin/
