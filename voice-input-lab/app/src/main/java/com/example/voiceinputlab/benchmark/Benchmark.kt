@@ -3,6 +3,7 @@ package com.example.voiceinputlab.benchmark
 import android.content.Context
 import android.content.res.AssetManager
 import android.util.Log
+import com.example.voiceinputlab.core.audio.AudioPreprocessor
 import com.example.voiceinputlab.core.audio.WavCodec
 import com.example.voiceinputlab.core.models.ModelCatalog
 import com.example.voiceinputlab.core.models.ModelManager
@@ -111,7 +112,9 @@ class BenchmarkRunner(
         val decoded = context.assets.open(clip.assetPath).use {
             WavCodec.decodeWav(it.readBytes(), targetSampleRate = StreamingSpeechEngine.SAMPLE_RATE)
         }
-        val samples = decoded.samples
+        // Quiet fixtures (e.g. FLEURS en_us float WAVs at ~-46 dBFS) must be gain-normalized,
+        // otherwise the streaming model emits no tokens at all.
+        val samples = AudioPreprocessor.normalizePeak(decoded.samples)
         val audioMs = samples.size * 1000L / decoded.sampleRate
 
         measureMode(BenchmarkMode.STREAMING, clip, streamingSpec, audioMs, onResult) {

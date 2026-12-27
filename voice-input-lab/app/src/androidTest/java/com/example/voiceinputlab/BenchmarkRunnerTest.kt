@@ -89,6 +89,29 @@ class BenchmarkRunnerTest {
     }
 
     @Test
+    fun benchmarkRunner_gainNormalizesQuietFleursClip() {
+        runBlocking {
+            val clips = CorpusLoader.load(context.assets)
+            val fleurs = clips.first { it.assetPath.startsWith("corpus/fleurs-") }
+            val results = ArrayList<BenchmarkResult>()
+            BenchmarkRunner(context, modelManager).runClip(fleurs, ModelCatalog.moonshineBaseEnInt8) { results.add(it) }
+
+            for (result in results) {
+                Log.i(
+                    TAG,
+                    String.format(Locale.US, "fleurs benchmark %s: wer=%.3f elapsed=%d segments=%d error=%s text=%s", result.mode.label, result.wer, result.totalLatencyMs, result.segments, result.error, result.text),
+                )
+                assertEquals("Unexpected error in ${result.mode}: ${result.error}", null, result.error)
+                assertTrue("Empty ${result.mode} text for quiet FLEURS clip", result.text.isNotBlank())
+                assertTrue("${result.mode} WER too high for ${fleurs.name}: ${result.wer}", result.wer <= 0.35f)
+            }
+            val hybrid = results.first { it.mode == BenchmarkMode.HYBRID }
+            assertTrue("Hybrid must finalize at least one segment", hybrid.segments >= 1)
+            assertTrue("Hybrid first partial missing", hybrid.firstPartialMs != null)
+        }
+    }
+
+    @Test
     fun benchmarkRunner_reportsErrorForMissingOfflineModel() {
         runBlocking {
             val clips = CorpusLoader.load(context.assets)
