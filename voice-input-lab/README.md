@@ -93,6 +93,8 @@ Instrumented tests:
 - `StreamingRecognitionTest` — Zipformer live partials (accelerated and real-time paced feeds) and Silero VAD segmentation incl. a silence-only check.
 - `HybridTranscriptionTest` — two-pass partial replacement per segment, Moonshine and Parakeet accuracy, multi-segment session, propagation of a missing offline model error.
 - `AudioRecorderTest` — microphone capture to WAV on the emulator.
+- `DictationUiTest` — end-to-end Dictate tab smoke test: grants `RECORD_AUDIO`, downloads models if needed, taps the mic button, waits for "Listening", records emulator silence, taps Stop and asserts the UI returns to idle without errors.
+- `PersistenceTest` — history JSON and settings round trips (including nullable metrics and unknown model ids).
 - `MainActivityTest` — Compose UI: default tab, pipeline card, tab switching, scrolling to the phase-2 placeholder.
 - `BenchmarkRunnerTest` — `CorpusLoader`, Streaming/Offline/Hybrid results for `jfk.wav`, and error reporting for missing models.
 - `CorpusBenchmarkReportTest` — opt-in full-corpus run used to produce [docs/benchmark.md](docs/benchmark.md); skipped unless `-e runBenchmark true` is passed.
@@ -127,6 +129,25 @@ Full 21-clip corpus (jfk.wav + 10 LibriSpeech + 10 FLEURS, ~126 s), mean WER per
 - `jfk.wav` latency (single 11 s clip, warm): Moonshine Base 1.35 s (RTF 0.12), Whisper Base.en 1.87 s (RTF 0.17), Parakeet v2 3.33 s (RTF 0.30). Parakeet finalizes the first hybrid segment in ~2.7–3.5 s (model load included) and later segments in 154–476 ms.
 - Quiet audio matters: FLEURS `en_us` float WAVs peak around 0.005 (~-46 dBFS) and the streaming model produced no tokens until clips were peak-normalized (target 0.9) before inference.
 - Absolute latencies are from a software-GPU x86_64 emulator and are not representative of a modern arm64 phone (expected to be faster).
+
+## Running on a real device (arm64)
+
+The debug APK already contains the `arm64-v8a` native libraries (and `x86_64` for the emulator), so the same APK installs on a modern phone:
+
+```bash
+adb devices                                   # confirm the phone is listed
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n com.example.voiceinputlab/.MainActivity
+```
+
+Checklist and expectations for physical hardware:
+
+- **ABI:** arm64-v8a only (minSdk 26 / Android 8.0+); 32-bit devices are not supported.
+- **First run needs network:** open Settings and download `Zipformer Streaming EN` (~73 MB) plus one offline model. Recommended: Parakeet TDT 0.6B v2 (~632 MB) for best accuracy; Moonshine Base (~274 MB) if storage is tight. All models together are ~1 GB. After downloading, transcription works fully offline (airplane mode is fine).
+- **Mic permission:** the mic button requests `RECORD_AUDIO` on first use; denying it shows a clear message and no recording starts.
+- **Expected latency:** the measured numbers in this README come from a software-GPU x86_64 emulator. A modern arm64 phone with 8 GB+ RAM should be faster, especially for Parakeet; expect first streaming partials around 0.6–1.2 s after speech starts, warm per-segment finalization well under a second for short segments, and a one-off model load (seconds) at the first finalization or first whole-clip decode. Use the Benchmark tab on the device for real numbers.
+- **What to try manually:** dictate a sentence and pause >1.4 s to see the partial replaced by punctuated final text; keep speaking >20 s to force a mid-speech segment; switch the final-text model in Settings; delete and re-download a model; rotate the screen mid-dictation.
+- **Known limitations (phase 1):** English only; no remote provider yet (placeholder in Settings); no file import in the UI (the pipeline is exercised by the debug-only Benchmark tab and tests); quiet microphone input is not auto-gained during live dictation (gain normalization is applied to benchmark fixtures); no automatic fallback if a model is missing (the app shows the error); peak memory is not tracked; only debug builds include the test corpus.
 
 ## Package overview
 
