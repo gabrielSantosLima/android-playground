@@ -1,6 +1,8 @@
-# VoiceInputLab — Long-form and performance results (Zipformer streaming + Parakeet TDT 0.6B v2 int8)
+# VoiceInputLab — Long-form and performance results on the emulator (Zipformer streaming + Parakeet TDT 0.6B v2 int8)
 
 Only the best-scoring combination from [benchmark.md](benchmark.md) was measured here: **Zipformer streaming EN (int8)** for live partials/endpoints plus **NVIDIA Parakeet TDT 0.6B v2 (int8)** for final text.
+
+> **Real device:** the same tests were later run on a physical **Samsung Galaxy S25 (SM-S931B, Android 17, arm64-v8a)** — see [performance-device.md](performance-device.md) for those results (warm offline RTF 0.065, hybrid RTF 0.145, per-segment finalize median 560 ms, same memory footprint). This file keeps the original x86_64 emulator measurements for comparison.
 
 ## Environment
 

@@ -89,24 +89,26 @@ Total manifest: 24 clips / 234.1 s. Environment variables `LIBRI_CLIPS` and `FLE
 # JVM tests: WAV codec, WER utilities
 ./gradlew testDebugUnitTest
 
-# Instrumented tests on a running emulator (requires testdata + network for model downloads)
+# Instrumented tests on a connected device or emulator (requires testdata + network for model downloads)
 ./gradlew connectedDebugAndroidTest
 ```
+
+The full instrumented suite was validated on a physical **Samsung Galaxy S25 running Android 17 (API 37)**: `OK (26 tests)` in ~99 s (the 3 opt-in tests are skipped; they were run separately and also passed). Android 17 required AndroidX Test 1.7.0 / Espresso 3.7.0 — with the previous Espresso 3.6.1 the Compose UI tests failed on the phone (`NoSuchMethodException: android.hardware.input.InputManager.getInstance`), which does not happen on the API 35 emulator.
 
 Instrumented tests:
 
 - `OfflineRecognitionTest` — model download/checksum/deletion; transcribes `jfk.wav` with Moonshine Base, Whisper Base.en and Parakeet v2, asserting WER thresholds and logging latency/RTF.
 - `StreamingRecognitionTest` — Zipformer live partials (accelerated and real-time paced feeds) and Silero VAD segmentation incl. a silence-only check.
 - `HybridTranscriptionTest` — two-pass partial replacement per segment, Moonshine and Parakeet accuracy, multi-segment session, propagation of a missing offline model error.
-- `AudioRecorderTest` — microphone capture to WAV on the emulator.
-- `DictationUiTest` — end-to-end Dictate tab smoke test: grants `RECORD_AUDIO`, downloads models if needed, taps the mic button, waits for "Listening", records emulator silence, taps Stop and asserts the UI returns to idle without errors.
+- `AudioRecorderTest` — microphone capture to WAV on the device's real microphone.
+- `DictationUiTest` — end-to-end Dictate tab smoke test: grants `RECORD_AUDIO`, downloads models if needed, taps the mic button, waits for "Listening", records for 1.5 s, taps Stop and asserts the UI returns to idle without errors.
 - `PersistenceTest` — history JSON and settings round trips (including nullable metrics and unknown model ids).
 - `MainActivityTest` — Compose UI: default tab, pipeline card, tab switching, scrolling to the phase-2 placeholder.
 - `BenchmarkRunnerTest` — `CorpusLoader` (core + long suites), Streaming/Offline/Hybrid results for `jfk.wav`, gain normalization on a quiet FLEURS clip, and error reporting for missing models.
 - `LongFormTranscriptionTest` — long-form segments with only the best setup (Zipformer + Parakeet v2): 4- and 6-utterance sessions must split into the expected number of segments, the 28 s continuous clip must hit the 20 s max-segment endpoint, with WER thresholds and per-segment finalization logs.
-- `ParakeetPerformanceTest` — opt-in (`-e runPerf true`) performance run with only Zipformer + Parakeet v2: cold/warm offline whole-clip, warm-up + 3 warm hybrid sessions, per-segment finalization latency, RTF, WER and PSS/native memory. Results in [docs/performance.md](docs/performance.md).
-- `MlKitBasicBenchmarkTest` — opt-in (`-e runMlkit true`) comparison harness for **ML Kit GenAI Speech Recognition in Basic mode only** on the core corpus (file input, same WAV preprocessing/WER metrics). On the `voicelab_api35` emulator Basic mode reports `FeatureStatus.UNAVAILABLE` (old Speech Services by Google build, no on-device language pack), so the test is skipped there; details and the physical-device instructions are in [docs/mlkit-basic.md](docs/mlkit-basic.md). The ML Kit dependency is `debugImplementation` only.
-- `CorpusBenchmarkReportTest` — opt-in full-corpus run used to produce [docs/benchmark.md](docs/benchmark.md); skipped unless `-e runBenchmark true` is passed.
+- `ParakeetPerformanceTest` — opt-in (`-e runPerf true`) performance run with only Zipformer + Parakeet v2: cold/warm offline whole-clip, warm-up + 3 warm hybrid sessions, per-segment finalization latency, RTF, WER and PSS/native memory. Results on the emulator in [docs/performance.md](docs/performance.md) and on the Galaxy S25 in [docs/performance-device.md](docs/performance-device.md).
+- `MlKitBasicBenchmarkTest` — opt-in (`-e runMlkit true`) comparison harness for **ML Kit GenAI Speech Recognition in Basic mode only** on the core corpus (file input, same WAV preprocessing/WER metrics). On the Galaxy S25 Basic mode was `AVAILABLE` and ran all 21 clips (mean WER 16.19%, mean 575 ms/clip — see [docs/mlkit-basic.md](docs/mlkit-basic.md) for outputs and caveats); on the `voicelab_api35` emulator it reports `FeatureStatus.UNAVAILABLE` and is skipped there. The ML Kit dependency is `debugImplementation` only.
+- `CorpusBenchmarkReportTest` — opt-in full-corpus run used to produce [docs/benchmark.md](docs/benchmark.md) (emulator) and [docs/benchmark-device.md](docs/benchmark-device.md) (Galaxy S25); skipped unless `-e runBenchmark true` is passed.
 
 Run the opt-in report test and capture its logcat lines:
 
@@ -121,37 +123,56 @@ adb logcat -d -s VoiceInputLabReport:I | grep 'BENCH|'
 
 Models are cached in the app's `filesDir`, so repeated instrumentation runs skip already-downloaded files while the app stays installed. Note that `./gradlew connectedDebugAndroidTest` reinstalls the APKs and can trigger fresh model downloads.
 
-## Measured results (emulator `voicelab_api35`, x86_64)
+## Measured results — real device (Samsung Galaxy S25, SM-S931B)
 
-Full 21-clip corpus (jfk.wav + 10 LibriSpeech + 10 FLEURS, ~126 s), mean WER per clip after text normalization; complete tables including per-clip transcripts and latencies are in [docs/benchmark.md](docs/benchmark.md).
+Device: **Galaxy S25**, Android 17 (API 37), Snapdragon 8 Elite (SM8750), arm64-v8a, 12 GB RAM, debug APK. Corpus: 21 core clips (jfk.wav + 10 LibriSpeech + 10 FLEURS, 126.3 s), mean WER per clip after text normalization. Full tables including per-clip transcripts: [docs/benchmark-device.md](docs/benchmark-device.md).
 
-| Offline model (final text) | Offline (whole clip) WER | Hybrid WER | Mean RTF offline / hybrid | Mean finalize (includes first-time model load) |
-|---|---:|---:|---:|---:|
-| **Parakeet TDT 0.6B v2 int8** | **4.32%** | **4.32%** | 0.56 / 0.65 | 2,899 ms |
-| Moonshine Base EN int8 | 5.59% | 5.59% | 0.25 / 0.37 | 1,359 ms |
-| Whisper Base.en int8 | 8.69% | 9.12% | 0.25 / 0.36 | 1,362 ms |
-| Streaming partials only (Zipformer streaming EN, same for all) | — | 8.25% (partial text) | 0.10 | — |
+| Engine / pipeline (same device, 21 clips) | Mean WER | jfk / LibriSpeech / FLEURS | Mean RTF | Mean total per clip |
+|---|---:|---|---:|---:|
+| Zipformer streaming only (partials) | 8.47% | 18.18% / 4.58% / 11.39% | 0.066 | 393–461 ms |
+| **Zipformer + Parakeet v2 (hybrid)** | **4.91%** | 0.00% / 5.83% / 4.49% | 0.626* | 3,362 ms* |
+| Zipformer + Moonshine Base (hybrid) | 5.59% | 0.00% / 4.50% / 7.23% | 0.391* | 2,136 ms* |
+| Zipformer + Whisper Base.en (hybrid) | 9.12% | 0.00% / 7.00% / 12.16% | 0.380* | 2,093 ms* |
+| **ML Kit GenAI Speech Basic (SODA, file input)** | **16.19%** | 63.64% / 7.09% / 20.55% | 0.101 | 575 ms |
 
-- Hybrid matches the offline WER for Parakeet and Moonshine on this corpus; the streaming partial text is noticeably less accurate (8.25%) but arrives early: first partial at ~1.2 s of audio (mean 1.32 s), inherent to the `chunk-16-left-128` streaming model.
+\* The benchmark creates a fresh engine per clip, so per-clip RTF/total include the one-off model load (~2–3 s for Parakeet). Warm numbers are in the table below.
+
+- Accuracy on the phone is essentially the same as on the emulator (Parakeet hybrid 4.91% vs 4.32%; Moonshine 5.59% both; Whisper 9.12% both; streaming 8.47% vs 8.25%).
+- **ML Kit Basic** (opt-in test, `MODE_BASIC` only): `FeatureStatus.AVAILABLE` on the phone (Speech Services by Google 20261123; runs Google's SODA one-shot recognizer, no AICore); fast (mean 575 ms per clip, RTF 0.101, punctuation/casing produced) but much less accurate: 16.19% mean WER vs 4.91% for Parakeet hybrid, and it dropped whole phrases on `jfk.wav` ("Ask not.  What's your country can do for you?", 63.64% WER) and one FLEURS clip ("Police officers.", 81.82%). Full per-clip outputs and caveats: [docs/mlkit-basic.md](docs/mlkit-basic.md).
+
+### Long-form and performance — real device (only Zipformer + Parakeet v2)
+
+Detailed tables in [docs/performance-device.md](docs/performance-device.md).
+
+| Zipformer + Parakeet v2 | Emulator x86_64 | Galaxy S25 arm64 |
+|---|---:|---:|
+| `long-session-1` (37.5 s, 4 utterances): segments / WER | 4 / 0.00% | 4 / 0.00% |
+| `long-session-2` (42.0 s, 6 utterances): segments / WER | 6 / 6.49% | 6 / 6.49% |
+| `long-continuous-1` (28.4 s, no pauses): segments (20.4 s max rule) / WER | 3 / 6.67% | 3 / 5.33% |
+| Offline warm median, 28.4 s clip (RTF) | 2,286 ms (0.081) | **1,836 ms (0.065)** |
+| Hybrid warm median, 37.5 s / 4 segments (RTF) | 6,249 ms (0.167) | **5,431 ms (0.145)** |
+| Warm per-segment finalize, median (range) | 669 ms (621–982) | **560 ms (539–860)** |
+| Cold model load (offline cold minus warm / first segment finalize) | ~2.4 s / 3.4–4.0 s | ~3.4 s / 3.2–4.4 s |
+| Steady memory with both models loaded (PSS / native heap) | 1,198 / 1,043 MB | 1,209 / 1,045 MB |
+| Peak during whole-clip offline pass (PSS / native heap) | 1,424 / 1,734 MB | 1,420 / 1,735 MB |
+
+- First partial at 0.8–1.2 s of audio; after the user stops, final text replaces the partial after the endpoint wait (up to 1.4 s of silence) + 0.4–0.9 s of warm Parakeet inference ≈ **~2 s**.
+- **Takeaway:** on a current flagship the hybrid Parakeet pipeline is comfortable in throughput and accurate; the real costs are **memory** (~1.2 GB steady, ~1.4 GB peak in a whole-clip pass) and **first-load latency** (~3–4 s), essentially the same magnitude as on the emulator. Moonshine Base remains the efficient local alternative (5.59% vs 4.91% WER, 274 MB vs 632 MB model, faster finalization); ML Kit Basic trades accuracy for low latency and zero model management.
+
+### Reference: x86_64 emulator results
+
+Kept for comparison (AVD `voicelab_api35`; ML Kit Basic is `UNAVAILABLE` there because the image ships a March 2024 Speech Services build). Full tables: [docs/benchmark.md](docs/benchmark.md) and [docs/performance.md](docs/performance.md).
+
+| Offline model (final text) | Offline (whole clip) WER | Hybrid WER | Mean RTF offline / hybrid |
+|---|---:|---:|---:|
+| **Parakeet TDT 0.6B v2 int8** | **4.32%** | **4.32%** | 0.56 / 0.65 |
+| Moonshine Base EN int8 | 5.59% | 5.59% | 0.25 / 0.37 |
+| Whisper Base.en int8 | 8.69% | 9.12% | 0.25 / 0.36 |
+| Streaming partials only (Zipformer streaming EN) | — | 8.25% (partial text) | 0.10 |
+
+- Hybrid matches the offline WER for Parakeet and Moonshine; streaming partials are less accurate (8.25–8.47%) but arrive early: first partial at ~1.2 s of audio (inherent to `chunk-16-left-128`).
 - Endpoint: 1.4 s trailing silence (sherpa default) or 20 s max segment; shorter thresholds split natural mid-sentence pauses and degrade hybrid WER.
-- Corpus-level WER: Parakeet 0.00% on `jfk.wav`, 4.58% on LibriSpeech, 4.49% on FLEURS. On `jfk.wav` specifically, all three offline models score WER 0.000 and the streaming-only text scores 13.64% (18.18% before gain normalization).
-- `jfk.wav` latency (single 11 s clip, warm): Moonshine Base 1.35 s (RTF 0.12), Whisper Base.en 1.87 s (RTF 0.17), Parakeet v2 3.33 s (RTF 0.30). Parakeet finalizes the first hybrid segment in ~2.7–3.5 s (model load included) and later segments in 154–476 ms.
-- Quiet audio matters: FLEURS `en_us` float WAVs peak around 0.005 (~-46 dBFS) and the streaming model produced no tokens until clips were peak-normalized (target 0.9) before inference.
-- Absolute latencies are from a software-GPU x86_64 emulator and are not representative of a modern arm64 phone (expected to be faster).
-
-### Long-form and performance (only Zipformer + Parakeet v2)
-
-Detailed tables in [docs/performance.md](docs/performance.md).
-
-- **Long sessions:** `long-session-1` (37.5 s, 4 utterances) → 4 finalized segments, WER 0.00%; `long-session-2` (42.0 s, 6 utterances) → 6 segments, WER 6.49%; `long-continuous-1` (28.4 s without pauses) → first segment force-closed at 20.4 s (20 s rule), 3 segments total, WER 6.67%. First partial at 0.8–1.2 s.
-- **Warm speed (emulator):** offline whole-clip on 28.4 s: median 2,286 ms, RTF 0.081 (cold 4,726 ms incl. load, RTF 0.167); hybrid on 37.5 s / 4 segments: median 6,249 ms wall, RTF 0.167, 3 runs within 25 ms. Per-segment Parakeet finalization warm: 0.43–0.98 s (median 669 ms, finalize-only RTF ≈ 0.071); the first segment pays the model load (~2.4–3.4 s).
-- **Memory:** with both models loaded, steady PSS ≈ 1.2 GB (native heap ≈ 1.04 GB); whole-clip offline peaked at PSS ≈ 1.42 GB / native ≈ 1.73 GB. Memory returns near baseline (PSS 251 MB) after closing the engines.
-- **Perceived finalization delay:** endpoint wait (up to 1.4 s of silence) + ~0.6–1.0 s of Parakeet inference ≈ ~2 s warm on the emulator.
-- **Takeaway:** accuracy holds on long/multi-segment audio and throughput is comfortable; the heavy costs are memory (~1.0–1.4 GB) and first-load latency. Moonshine Base (5.59% WER, ~274 MB model, much faster finalization) is the natural fallback to evaluate if those matter more than the last ~1 WER point on constrained devices.
-
-### ML Kit Basic (comparison attempt)
-
-Harness implemented (`MlKitBasicBenchmarkTest`, opt-in, `MODE_BASIC` only); on the emulator `checkStatus()` returned `FeatureStatus.UNAVAILABLE` (0) because the AVD's Speech Services by Google is a March 2024 build and the on-device language pack is absent, so no WER/latency numbers could be collected there. See [docs/mlkit-basic.md](docs/mlkit-basic.md) for evidence, causes and the physical-device commands to obtain the numbers.
+- Gain normalization matters: FLEURS `en_us` float WAVs peak around 0.005 (~-46 dBFS) and the streaming model produced no tokens until clips were peak-normalized (target 0.9) before inference.
 
 ## Running on a real device (arm64)
 
@@ -168,7 +189,8 @@ Checklist and expectations for physical hardware:
 - **ABI:** arm64-v8a only (minSdk 26 / Android 8.0+); 32-bit devices are not supported.
 - **First run needs network:** open Settings and download `Zipformer Streaming EN` (~73 MB) plus one offline model. Recommended: Parakeet TDT 0.6B v2 (~632 MB) for best accuracy; Moonshine Base (~274 MB) if storage is tight. All models together are ~1 GB. After downloading, transcription works fully offline (airplane mode is fine).
 - **Mic permission:** the mic button requests `RECORD_AUDIO` on first use; denying it shows a clear message and no recording starts.
-- **Expected latency:** the measured numbers in this README come from a software-GPU x86_64 emulator. A modern arm64 phone with 8 GB+ RAM should be faster, especially for Parakeet; expect first streaming partials around 0.6–1.2 s after speech starts, warm per-segment finalization well under a second for short segments, and a one-off model load (seconds) at the first finalization or first whole-clip decode. Use the Benchmark tab on the device for real numbers.
+- **Measured on a Galaxy S25 (Android 17):** first streaming partials at 0.8–1.2 s of audio; warm Parakeet finalization 0.4–0.9 s per segment (5–13 s segments) plus up to 1.4 s endpoint silence ≈ ~2 s until final text replaces the partial; first Parakeet load 3.2–4.4 s (one-off); steady memory with Parakeet + Zipformer loaded ≈ 1.2 GB PSS, peak ≈ 1.4 GB during a whole-clip pass. With Moonshine Base instead of Parakeet the model is 274 MB and finalization is faster, at ~0.7 WER point cost on our corpus (5.59% vs 4.91%). Use the Benchmark tab on the device for real numbers.
+- **Validated on device:** full instrumented suite (`am instrument`), full corpus benchmark, long-form segmentation, Parakeet performance test and the ML Kit Basic comparison were all run on the Galaxy S25; results are in `docs/benchmark-device.md`, `docs/performance-device.md` and `docs/mlkit-basic.md`.
 - **What to try manually:** dictate a sentence and pause >1.4 s to see the partial replaced by punctuated final text; keep speaking >20 s to force a mid-speech segment; switch the final-text model in Settings; delete and re-download a model; rotate the screen mid-dictation.
 - **Known limitations (phase 1):** English only; no remote provider yet (placeholder in Settings); no file import in the UI (the pipeline is exercised by the debug-only Benchmark tab and tests); quiet microphone input is not auto-gained during live dictation (gain normalization is applied to benchmark fixtures); no automatic fallback if a model is missing (the app shows the error); peak memory is not tracked; only debug builds include the test corpus.
 
@@ -198,4 +220,4 @@ Checklist and expectations for physical hardware:
 - [x] M3 — Hybrid transcription: streaming partials replaced by offline high-accuracy final text per segment; missing-model errors propagated.
 - [x] M4 — Full Compose UI (Dictate / Benchmark / Settings), local history, model management.
 - [x] M5 — Corpus (jfk + 10 LibriSpeech + 10 FLEURS), in-app benchmark, opt-in full-corpus report (`docs/benchmark.md`) and instrumented tests for audio, engines, hybrid, benchmark and persistence.
-- [ ] M6 — Final validation and documentation (in progress).
+- [x] M6 — Final validation and documentation, including real-device validation on Samsung Galaxy S25 (Android 17): full suite green, corpus benchmark, long-form/performance, ML Kit Basic comparison ([docs/benchmark-device.md](docs/benchmark-device.md), [docs/performance-device.md](docs/performance-device.md), [docs/mlkit-basic.md](docs/mlkit-basic.md)).
