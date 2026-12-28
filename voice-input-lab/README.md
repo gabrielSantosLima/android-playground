@@ -41,7 +41,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n com.example.voiceinputlab/.MainActivity
 ```
 
-The APK ships native libraries for `arm64-v8a` (real devices) and `x86_64` (emulator) only; 32-bit ABIs are filtered out to keep the debug APK around 100–105 MB (103 MB with the current fixtures) instead of ~150 MB. Debug builds also embed the audio fixtures from `testdata/` (~9 MB) for the in-app Benchmark tab; release builds do not.
+The APK ships native libraries for `arm64-v8a` (real devices) and `x86_64` (emulator) only; 32-bit ABIs are filtered out to keep the debug APK around 100–106 MB (105.9 MB with the current fixtures and the debug-only ML Kit test dependency) instead of ~150 MB. Debug builds also embed the audio fixtures from `testdata/` (~9 MB) for the in-app Benchmark tab and ML Kit GenAI Speech Recognition (used only by the opt-in comparison test); release builds include neither.
 
 ## Using the app
 
@@ -105,6 +105,7 @@ Instrumented tests:
 - `BenchmarkRunnerTest` — `CorpusLoader` (core + long suites), Streaming/Offline/Hybrid results for `jfk.wav`, gain normalization on a quiet FLEURS clip, and error reporting for missing models.
 - `LongFormTranscriptionTest` — long-form segments with only the best setup (Zipformer + Parakeet v2): 4- and 6-utterance sessions must split into the expected number of segments, the 28 s continuous clip must hit the 20 s max-segment endpoint, with WER thresholds and per-segment finalization logs.
 - `ParakeetPerformanceTest` — opt-in (`-e runPerf true`) performance run with only Zipformer + Parakeet v2: cold/warm offline whole-clip, warm-up + 3 warm hybrid sessions, per-segment finalization latency, RTF, WER and PSS/native memory. Results in [docs/performance.md](docs/performance.md).
+- `MlKitBasicBenchmarkTest` — opt-in (`-e runMlkit true`) comparison harness for **ML Kit GenAI Speech Recognition in Basic mode only** on the core corpus (file input, same WAV preprocessing/WER metrics). On the `voicelab_api35` emulator Basic mode reports `FeatureStatus.UNAVAILABLE` (old Speech Services by Google build, no on-device language pack), so the test is skipped there; details and the physical-device instructions are in [docs/mlkit-basic.md](docs/mlkit-basic.md). The ML Kit dependency is `debugImplementation` only.
 - `CorpusBenchmarkReportTest` — opt-in full-corpus run used to produce [docs/benchmark.md](docs/benchmark.md); skipped unless `-e runBenchmark true` is passed.
 
 Run the opt-in report test and capture its logcat lines:
@@ -147,6 +148,10 @@ Detailed tables in [docs/performance.md](docs/performance.md).
 - **Memory:** with both models loaded, steady PSS ≈ 1.2 GB (native heap ≈ 1.04 GB); whole-clip offline peaked at PSS ≈ 1.42 GB / native ≈ 1.73 GB. Memory returns near baseline (PSS 251 MB) after closing the engines.
 - **Perceived finalization delay:** endpoint wait (up to 1.4 s of silence) + ~0.6–1.0 s of Parakeet inference ≈ ~2 s warm on the emulator.
 - **Takeaway:** accuracy holds on long/multi-segment audio and throughput is comfortable; the heavy costs are memory (~1.0–1.4 GB) and first-load latency. Moonshine Base (5.59% WER, ~274 MB model, much faster finalization) is the natural fallback to evaluate if those matter more than the last ~1 WER point on constrained devices.
+
+### ML Kit Basic (comparison attempt)
+
+Harness implemented (`MlKitBasicBenchmarkTest`, opt-in, `MODE_BASIC` only); on the emulator `checkStatus()` returned `FeatureStatus.UNAVAILABLE` (0) because the AVD's Speech Services by Google is a March 2024 build and the on-device language pack is absent, so no WER/latency numbers could be collected there. See [docs/mlkit-basic.md](docs/mlkit-basic.md) for evidence, causes and the physical-device commands to obtain the numbers.
 
 ## Running on a real device (arm64)
 

@@ -98,4 +98,9 @@ dependencies {
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+
+    // ML Kit GenAI Speech Recognition is used only by the opt-in ML Kit Basic comparison test
+    // (MlKitBasicBenchmarkTest). It ships in debug builds only (its init provider must merge into
+    // the app manifest for the test process); release builds do not include it.
+    debugImplementation(libs.mlkit.genai.speech.recognition)
 }
