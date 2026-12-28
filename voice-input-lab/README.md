@@ -4,7 +4,7 @@ Android sample app for **live voice input transcription in English**, prioritizi
 
 - **Stack:** Kotlin, Jetpack Compose, Material 3, minSdk 26, target/compileSdk 36.
 - **Hybrid (two-pass) pipeline:** live partials from Zipformer streaming EN; at each segment endpoint (or when you press Stop) the segment audio is re-transcribed by an offline model (Parakeet TDT 0.6B v2 int8 by default, or Moonshine Base / Whisper Base.en) and the partial is replaced by the final text.
-- **Phase 1:** fully local. Remote transcription (Groq Whisper, etc.) is deferred to a future phase; the UI shows a disabled placeholder and `TranscriptionEngine` is ready for it.
+- **Phase 1:** fully local. Remote transcription stays out of scope for now: the Groq free tier was evaluated with `curl` calls (Whisper large-v3-turbo/large-v3) and its limits (~10 requests/min, 100 requests per window, 1,800 audio-seconds/hour, 25 MB files, no streaming) were judged too restrictive to build on. The UI shows a disabled placeholder and `TranscriptionEngine` is ready if a remote provider is revisited.
 
 ## Requirements
 
