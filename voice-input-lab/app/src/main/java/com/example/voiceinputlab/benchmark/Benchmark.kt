@@ -22,6 +22,8 @@ data class CorpusClip(
     val assetPath: String,
     val reference: String,
     val durationSeconds: Float?,
+    /** "core" for real single utterances, "long" for derived multi-utterance/continuous fixtures. */
+    val suite: String = CorpusLoader.SUITE_CORE,
 )
 
 enum class BenchmarkMode(val label: String) {
@@ -51,10 +53,14 @@ data class BenchmarkResult(
 
 /** Reads [CorpusClip]s from `manifest.json` packaged into the debug/benchmark assets. */
 object CorpusLoader {
+    const val SUITE_CORE = "core"
+    const val SUITE_LONG = "long"
+
     private const val TAG = "VoiceInputLabBench"
     private const val MANIFEST = "manifest.json"
 
-    fun load(assets: AssetManager): List<CorpusClip> {
+    /** Loads the clips of [suite] ("core" by default, or "long") from the packaged manifest. */
+    fun load(assets: AssetManager, suite: String = SUITE_CORE): List<CorpusClip> {
         val manifest = try {
             assets.open(MANIFEST).use { it.readBytes().toString(Charsets.UTF_8) }
         } catch (_: Exception) {
@@ -69,13 +75,15 @@ object CorpusLoader {
                     val name = json.optString("name")
                     val reference = json.optString("reference")
                     val asset = json.optString("asset").ifBlank { name }
-                    if (name.isNotBlank() && reference.isNotBlank()) {
+                    val clipSuite = json.optString("suite").ifBlank { SUITE_CORE }
+                    if (name.isNotBlank() && reference.isNotBlank() && clipSuite == suite) {
                         add(
                             CorpusClip(
                                 name = name,
                                 assetPath = asset,
                                 reference = reference,
                                 durationSeconds = if (json.has("durationSeconds")) json.optDouble("durationSeconds").toFloat() else null,
+                                suite = clipSuite,
                             ),
                         )
                     }

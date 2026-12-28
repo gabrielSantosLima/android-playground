@@ -45,6 +45,13 @@ class BenchmarkRunnerTest {
         assertTrue(jfk!!.reference.contains("fellow Americans"))
         assertTrue(clips.any { it.assetPath.startsWith("corpus/librispeech-") })
         assertTrue(clips.any { it.assetPath.startsWith("corpus/fleurs-") })
+
+        val longClips = CorpusLoader.load(context.assets, CorpusLoader.SUITE_LONG)
+        assertEquals("Expected 3 long-form fixtures", 3, longClips.size)
+        assertTrue(longClips.all { it.assetPath.startsWith("long/long-") })
+        assertTrue(longClips.all { (it.durationSeconds ?: 0f) >= 28f })
+        assertTrue(longClips.any { it.name == "long-session-1" && it.reference.contains("fellow Americans") })
+        assertTrue(longClips.any { it.name == "long-continuous-1" })
     }
 
     @Test
