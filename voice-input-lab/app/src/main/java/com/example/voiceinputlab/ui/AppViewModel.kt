@@ -1,7 +1,9 @@
 package com.example.voiceinputlab.ui
 
 import android.app.Application
+import android.content.pm.ApplicationInfo
 import android.os.SystemClock
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.voiceinputlab.benchmark.BenchmarkResult
@@ -9,6 +11,7 @@ import com.example.voiceinputlab.benchmark.BenchmarkRunner
 import com.example.voiceinputlab.benchmark.CorpusClip
 import com.example.voiceinputlab.benchmark.CorpusLoader
 import com.example.voiceinputlab.core.audio.AudioRecorder
+import com.example.voiceinputlab.core.audio.WavCodec
 import com.example.voiceinputlab.core.models.ModelCatalog
 import com.example.voiceinputlab.core.models.ModelManager
 import com.example.voiceinputlab.core.models.ModelSpec
@@ -30,6 +33,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.sqrt
 
 enum class DictationStatus { IDLE, LISTENING, FINALIZING }
 
@@ -102,6 +108,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var chunkChannel: Channel<FloatArray>? = null
     private var recordingStartMs = 0L
     private var activeOfflineModelId: String? = null
+    private val recordedChunks = ArrayList<FloatArray>()
+    private var sessionTimestampMs = 0L
 
     init {
         refreshModels()
@@ -237,6 +245,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val audioRecorder = AudioRecorder()
         val started = audioRecorder.start(object : AudioRecorder.Listener {
             override fun onChunk(samples: FloatArray, totalSamples: Long) {
+                synchronized(recordedChunks) { recordedChunks.add(samples) }
                 channel.trySend(samples)
             }
 
@@ -268,6 +277,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         chunkChannel = channel
         activeOfflineModelId = offlineSpec.id
         recordingStartMs = SystemClock.elapsedRealtime()
+        sessionTimestampMs = System.currentTimeMillis()
+        synchronized(recordedChunks) { recordedChunks.clear() }
+        Log.i(
+            DEBUG_TAG,
+            "SESSION_START offlineModel=${offlineSpec.id} streamingModel=${streamingSpec.id} elapsedRealtimeMs=$recordingStartMs",
+        )
         _uiState.update { it.copy(dictation = DictationState(status = DictationStatus.LISTENING)) }
 
         consumerJob = viewModelScope.launch(Dispatchers.Default) {
@@ -316,6 +331,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun applyDictationUpdate(update: HybridUpdate) {
         val elapsedMs = SystemClock.elapsedRealtime() - recordingStartMs
+        if (update.isEndpoint) {
+            Log.i(
+                DEBUG_TAG,
+                "ENDPOINT elapsedMs=$elapsedMs partial=\"${update.partialText}\" finalized=[" +
+                    update.finalizedSegments.joinToString("; ") {
+                        "text=\"${it.text}\" audioMs=${it.audioDurationMs} finalizeMs=${it.finalizeLatencyMs} engine=${it.engineId}"
+                    } + "]",
+            )
+        } else if (update.partialText.isNotBlank() && update.partialText != _uiState.value.dictation.partialText) {
+            Log.i(DEBUG_TAG, "PARTIAL elapsedMs=$elapsedMs text=\"${update.partialText}\"")
+        }
         _uiState.update { state ->
             val current = state.dictation
             val updated = if (update.isEndpoint) {
@@ -362,6 +388,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         consumerJob = null
         val modelId = activeOfflineModelId ?: ""
         activeOfflineModelId = null
+        logAndSaveRecordedAudio(elapsedMs = SystemClock.elapsedRealtime() - recordingStartMs, failure = failure)
 
         if (failure != null) {
             _uiState.update { state ->
@@ -379,6 +406,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
         val current = _uiState.value.dictation
         val text = current.finalizedText.trim()
+        Log.i(
+            DEBUG_TAG,
+            "FINAL segments=${current.segments.size} firstPartialMs=${current.firstPartialMs} lastFinalizeMs=${current.lastFinalizeMs} text=\"$text\"",
+        )
         var history = _uiState.value.history
         if (text.isNotBlank()) {
             val now = System.currentTimeMillis()
@@ -404,6 +435,69 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 ),
                 history = history,
             )
+        }
+    }
+
+    /**
+     * Diagnostics: logs audio statistics of the last session and, on debuggable builds, saves the
+     * captured audio to filesDir/recordings/session-<timestamp>.wav for offline inspection.
+     */
+    private suspend fun logAndSaveRecordedAudio(elapsedMs: Long, failure: String?) {
+        val parts = synchronized(recordedChunks) {
+            val copy = recordedChunks.toList()
+            recordedChunks.clear()
+            copy
+        }
+        if (parts.isEmpty()) {
+            Log.i(DEBUG_TAG, "SESSION_END elapsedMs=$elapsedMs noAudio failure=${failure ?: "-"}")
+            return
+        }
+        val total = parts.sumOf { it.size }
+        val samples = FloatArray(total)
+        var offset = 0
+        for (part in parts) {
+            part.copyInto(samples, offset)
+            offset += part.size
+        }
+        var peak = 0f
+        var sumSquares = 0.0
+        var clipped = 0
+        var dcSum = 0.0
+        for (value in samples) {
+            val magnitude = abs(value)
+            if (magnitude > peak) peak = magnitude
+            if (magnitude >= 0.999f) clipped++
+            sumSquares += value.toDouble() * value.toDouble()
+            dcSum += value
+        }
+        val rms = sqrt(sumSquares / samples.size).toFloat()
+        Log.i(
+            DEBUG_TAG,
+            String.format(
+                Locale.US,
+                "SESSION_END elapsedMs=%d samples=%d durationMs=%d peak=%.4f peakDbfs=%.1f rms=%.5f rmsDbfs=%.1f clippedSamples=%d dcOffset=%.5f failure=%s",
+                elapsedMs,
+                samples.size,
+                samples.size * 1000L / SAMPLE_RATE,
+                peak,
+                20.0 * kotlin.math.log10(peak.coerceAtLeast(1e-6f).toDouble()),
+                rms,
+                20.0 * kotlin.math.log10(rms.coerceAtLeast(1e-6f).toDouble()),
+                clipped,
+                dcSum / samples.size,
+                failure ?: "-",
+            ),
+        )
+        val debuggable = (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (debuggable) {
+            val file = File(app.filesDir, "recordings/session-$sessionTimestampMs.wav")
+            val savedPath = withContext(Dispatchers.IO) {
+                runCatching {
+                    WavCodec.writeWav(file, samples, SAMPLE_RATE)
+                    file.absolutePath
+                }.getOrNull()
+            }
+            Log.i(DEBUG_TAG, "AUDIO_SAVED path=$savedPath")
         }
     }
 
@@ -481,5 +575,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val SAMPLE_RATE = 16_000
+        const val DEBUG_TAG = "VoiceInputLabDebug"
     }
 }
